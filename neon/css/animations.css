@@ -1,0 +1,179 @@
+/* ==========================================================================
+   Neon — scroll animation engine
+   --------------------------------------------------------------------------
+   Every effect is REPLAYABLE. Elements animate in when they enter the
+   viewport and reset when they leave, so scrolling back up and down again
+   plays the same animation every time, in the direction you are travelling.
+
+   Driven from markup:
+     data-anim="rise|fall|slide|wipe|clip|skew|flip|pop|words"
+     data-delay="120"        wait before animating
+     data-stagger            animate children in sequence
+     data-parallax="34"      drift as it passes through the viewport
+     data-spin="90"          rotate as it passes through the viewport
+
+   All rules are scoped to .js, so with JavaScript blocked the page renders
+   fully visible and nothing is hidden.
+   ========================================================================== */
+
+:root {
+  --ease-out: cubic-bezier(.22, .68, .36, 1);
+  --anim-fast: .55s;
+  --anim-slow: .85s;
+}
+
+/* --------------------------------------------------------------------------
+   Base: hidden until the observer says otherwise
+   -------------------------------------------------------------------------- */
+.js [data-anim] {
+  transition:
+    opacity var(--anim-fast) var(--ease-out),
+    transform var(--anim-fast) var(--ease-out),
+    clip-path var(--anim-slow) var(--ease-out),
+    filter var(--anim-fast) var(--ease-out);
+  transition-delay: var(--delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.js [data-anim]:not(.is-in) { opacity: 0; }
+.js [data-anim].is-in { opacity: 1; transform: none; clip-path: inset(0 0 0 0); filter: none; }
+
+/* --------------------------------------------------------------------------
+   Direction-aware entrances.
+   .from-below is set when the element enters from the bottom of the screen,
+   .from-above when you scroll back up and it enters from the top. Each
+   animates out of the edge it arrived from.
+   -------------------------------------------------------------------------- */
+.js [data-anim="rise"]:not(.is-in).from-below  { transform: translateY(42px); }
+.js [data-anim="rise"]:not(.is-in).from-above  { transform: translateY(-42px); }
+
+.js [data-anim="fall"]:not(.is-in).from-below  { transform: translateY(-34px); }
+.js [data-anim="fall"]:not(.is-in).from-above  { transform: translateY(34px); }
+
+.js [data-anim="slide"]:not(.is-in)            { transform: translateX(-56px); }
+.js [data-anim="slide"][data-from="right"]:not(.is-in) { transform: translateX(56px); }
+
+.js [data-anim="pop"]:not(.is-in)              { transform: scale(.9); }
+.js [data-anim="pop"]:not(.is-in).from-above   { transform: scale(1.06); }
+
+.js [data-anim="skew"]:not(.is-in).from-below  { transform: translateY(46px) skewY(2.4deg); }
+.js [data-anim="skew"]:not(.is-in).from-above  { transform: translateY(-46px) skewY(-2.4deg); }
+
+.js [data-anim="flip"]:not(.is-in)             { transform: perspective(900px) rotateX(-14deg) translateY(34px); transform-origin: 50% 100%; }
+.js [data-anim="flip"]:not(.is-in).from-above  { transform: perspective(900px) rotateX(14deg) translateY(-34px); transform-origin: 50% 0; }
+
+/* Curtain wipe — the block uncovers itself from the edge you came from */
+.js [data-anim="wipe"]:not(.is-in).from-below  { clip-path: inset(100% 0 0 0); opacity: 1; }
+.js [data-anim="wipe"]:not(.is-in).from-above  { clip-path: inset(0 0 100% 0); opacity: 1; }
+
+/* Clip a picture open from the left, with a slow zoom settling behind it */
+.js [data-anim="clip"]:not(.is-in)   { clip-path: inset(0 100% 0 0); opacity: 1; }
+.js [data-anim="clip"] > *           { transition: transform 1.2s var(--ease-out); }
+.js [data-anim="clip"]:not(.is-in) > * { transform: scale(1.12); }
+
+/* --------------------------------------------------------------------------
+   Stagger: children arrive one after another, and leave the same way
+   -------------------------------------------------------------------------- */
+.js [data-stagger] > * {
+  transition:
+    opacity var(--anim-fast) var(--ease-out),
+    transform var(--anim-fast) var(--ease-out);
+}
+.js [data-stagger]:not(.is-in) > * { opacity: 0; }
+.js [data-stagger]:not(.is-in).from-below > * { transform: translateY(32px); }
+.js [data-stagger]:not(.is-in).from-above > * { transform: translateY(-32px); }
+.js [data-stagger].is-in > * { opacity: 1; transform: none; }
+
+.js [data-stagger].is-in > *:nth-child(1) { transition-delay: 0ms; }
+.js [data-stagger].is-in > *:nth-child(2) { transition-delay: 65ms; }
+.js [data-stagger].is-in > *:nth-child(3) { transition-delay: 130ms; }
+.js [data-stagger].is-in > *:nth-child(4) { transition-delay: 195ms; }
+.js [data-stagger].is-in > *:nth-child(5) { transition-delay: 260ms; }
+.js [data-stagger].is-in > *:nth-child(6) { transition-delay: 325ms; }
+.js [data-stagger].is-in > *:nth-child(7) { transition-delay: 390ms; }
+.js [data-stagger].is-in > *:nth-child(8) { transition-delay: 455ms; }
+
+/* --------------------------------------------------------------------------
+   Headlines that assemble word by word
+   -------------------------------------------------------------------------- */
+.word { display: inline-block; overflow: hidden; vertical-align: top; }
+.word > span {
+  display: inline-block;
+  transition: transform .62s var(--ease-out), opacity .62s var(--ease-out);
+  transition-delay: calc(var(--i, 0) * 55ms);
+}
+.js [data-anim="words"]:not(.is-in) { opacity: 1; }
+.js [data-anim="words"]:not(.is-in) .word > span { transform: translateY(105%); opacity: 0; }
+.js [data-anim="words"].is-in .word > span      { transform: none; opacity: 1; }
+.js [data-anim="words"]:not(.is-in).from-above .word > span { transform: translateY(-105%); }
+
+/* --------------------------------------------------------------------------
+   Scroll-linked effects (updated every frame, not toggled)
+   -------------------------------------------------------------------------- */
+.parallax { transform: translateY(var(--shift, 0px)); will-change: transform; }
+.spin     { transform: rotate(var(--spin, 0deg)); will-change: transform; }
+
+/* Reading progress across the top */
+.progress {
+  position: fixed; top: 0; left: 0; z-index: 140;
+  height: 3px; width: 100%;
+  transform: scaleX(var(--progress, 0)); transform-origin: 0 50%;
+  background: var(--orange);
+  transition: transform .08s linear;
+}
+
+/* Marquee strips. The track also nudges with the scroll via --nudge. */
+.marquee { overflow: hidden; position: relative; }
+.marquee__track {
+  display: flex; align-items: center; gap: 9px; width: max-content;
+  animation: marquee var(--speed, 32s) linear infinite;
+  transform: translateX(var(--nudge, 0px));
+}
+.marquee--reverse .marquee__track { animation-direction: reverse; }
+.marquee:hover .marquee__track { animation-play-state: paused; }
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+/* Rules and underlines that draw themselves */
+.draw {
+  display: block; height: 2px; background: currentColor;
+  transform: scaleX(0); transform-origin: 0 50%;
+  transition: transform .8s var(--ease-out);
+  transition-delay: var(--delay, 0ms);
+}
+.is-in .draw, .draw.is-in { transform: scaleX(1); }
+
+/* --------------------------------------------------------------------------
+   Respect the visitor's motion preference
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .js [data-anim],
+  .js [data-anim]:not(.is-in),
+  .js [data-stagger]:not(.is-in) > *,
+  .js [data-anim="words"]:not(.is-in) .word > span {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+  .parallax, .spin { transform: none; }
+  .marquee__track { animation: none; transform: none; }
+  .draw { transform: scaleX(1); transition: none; }
+  .progress { display: none; }
+}
+
+@media print {
+  .js [data-anim], .js [data-stagger] > * {
+    opacity: 1 !important; transform: none !important; clip-path: none !important;
+  }
+  .progress { display: none; }
+}
+
+/* Shorter travel on small screens, where 56px is a large share of the width */
+@media (max-width: 700px) {
+  .js [data-anim="slide"]:not(.is-in)                    { transform: translateX(-24px); }
+  .js [data-anim="slide"][data-from="right"]:not(.is-in) { transform: translateX(24px); }
+}
